@@ -1,0 +1,22 @@
+{
+  "name": "uzdevumu-uzskaite",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test",
+    "db:local": "wrangler d1 execute uzdevumi --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute uzdevumi --remote --file=schema.sql"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "type": "module"
+}

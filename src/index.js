@@ -1,0 +1,70 @@
+import { login, callback, logout, getUser } from './auth.js';
+import { page } from './page.js';
+
+const json = (data, status = 200) =>
+  Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+
+const validDate = (d) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const method = request.method;
+
+    // Aizsardzība pret CSRF: datus mainīt drīkst tikai no šīs pašas lapas.
+    if (method !== 'GET' && request.headers.get('Origin') !== url.origin) return json({ error: 'forbidden' }, 403);
+
+    if (method === 'GET' && pathname === '/') {
+      return new Response(page, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        },
+      });
+    }
+    if (method === 'GET' && pathname === '/auth/login') return login(request, env, url);
+    if (method === 'GET' && pathname === '/auth/callback') return callback(request, env, url);
+    if (method === 'POST' && pathname === '/auth/logout') return logout(request, env, url);
+
+    if (!pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    const user = await getUser(request, env);
+    if (!user) return json({ error: 'unauthorized' }, 401);
+
+    if (pathname === '/api/tasks' && method === 'GET') {
+      const { results } = await env.DB.prepare(
+        'SELECT id, title, due_date, done FROM tasks WHERE user_id = ? ORDER BY done, due_date IS NULL, due_date, id DESC',
+      ).bind(user.user_id).all();
+      return json({ email: user.email, tasks: results });
+    }
+
+    if (pathname === '/api/tasks' && method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const title = typeof body?.title === 'string' ? body.title.trim() : '';
+      const due = body?.due_date || null;
+      if (!title || title.length > 200 || (due && !validDate(due))) return json({ error: 'invalid' }, 400);
+      const task = await env.DB.prepare(
+        'INSERT INTO tasks (user_id, title, due_date, created_at) VALUES (?, ?, ?, ?) RETURNING id, title, due_date, done',
+      ).bind(user.user_id, title, due, Date.now()).first();
+      return json(task, 201);
+    }
+
+    const match = pathname.match(/^\/api\/tasks\/(\d+)$/);
+    if (match && (method === 'PATCH' || method === 'DELETE')) {
+      let statement;
+      if (method === 'DELETE') {
+        statement = env.DB.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').bind(match[1], user.user_id);
+      } else {
+        const body = await request.json().catch(() => null);
+        if (typeof body?.done !== 'boolean') return json({ error: 'invalid' }, 400);
+        statement = env.DB.prepare('UPDATE tasks SET done = ? WHERE id = ? AND user_id = ?')
+          .bind(body.done ? 1 : 0, match[1], user.user_id);
+      }
+      const { meta } = await statement.run();
+      return meta.changes ? json({ ok: true }) : json({ error: 'not found' }, 404);
+    }
+
+    return json({ error: 'not found' }, 404);
+  },
+};

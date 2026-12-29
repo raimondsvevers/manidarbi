@@ -1,0 +1,245 @@
+export const page = `<!doctype html>
+<html lang="lv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uzdevumu uzskaite</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --text:#1c2230; --muted:#6b7385; --line:#e3e6ec; --accent:#2457d6; --danger:#c0362c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12141a; --card:#1b1e27; --text:#e8eaf0; --muted:#969db0; --line:#2c303c; --accent:#6d94f5; --danger:#f0786e; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:1.5rem; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:.875rem; }
+  [hidden] { display:none !important; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; }
+  #guest { padding:32px 24px; text-align:center; margin-top:15vh; }
+  .btn, button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:8px; padding:10px 14px; cursor:pointer; text-decoration:none; display:inline-block; }
+  .primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+  header > div { min-width:0; overflow-wrap:anywhere; }
+  form { display:flex; flex-wrap:wrap; gap:8px; padding:12px; margin-bottom:12px; }
+  input[type=text], input[type=date] { font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  input[type=text] { flex:1 1 100%; }
+  input[type=date] { flex:1; min-width:0; }
+  nav { display:flex; gap:8px; margin-bottom:12px; }
+  nav button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; align-items:center; gap:12px; padding:12px; margin-bottom:8px; }
+  li input { width:20px; height:20px; flex:none; accent-color:var(--accent); }
+  li .text { flex:1; min-width:0; overflow-wrap:anywhere; }
+  li.done .title { text-decoration:line-through; color:var(--muted); }
+  .late { color:var(--danger); }
+  li button { border:0; background:none; color:var(--muted); font-size:1.25rem; padding:4px 8px; }
+  #error { color:var(--danger); }
+  #views button { flex:1; padding-left:4px; padding-right:4px; }
+  #views button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  #period { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; text-align:center; }
+  #calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; padding:8px; margin-bottom:12px; text-align:center; }
+  #calendar button { border:0; padding:4px 0; min-height:44px; line-height:1.2; }
+  #calendar button.other { color:var(--muted); }
+  #calendar button[aria-pressed=true] { outline:2px solid var(--accent); }
+  #calendar button.today { background:var(--accent); color:#fff; }
+  #calendar .dot { display:block; height:8px; font-size:.75rem; line-height:8px; color:var(--accent); }
+  #calendar .dot.late { color:var(--danger); }
+  #calendar .today .dot { color:#fff; }
+  li.group { display:block; padding:0; margin:12px 0 6px; font-size:.875rem; font-weight:600; color:var(--muted); }
+  li.group.late { color:var(--danger); }
+  li.group.now { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <section id="guest" class="card" hidden>
+    <h1>Uzdevumu uzskaite</h1>
+    <p class="muted">Pieraksties, lai redzētu savus uzdevumus.</p>
+    <a class="btn primary" href="/auth/login">Pieteikties ar Google</a>
+  </section>
+  <section id="app" hidden>
+    <header>
+      <div><h1 id="heading">Mani uzdevumi</h1><span id="email" class="muted"></span></div>
+      <button id="logout">Iziet</button>
+    </header>
+    <nav id="views" aria-label="Skati">
+      <button data-view="saraksts">Saraksts</button>
+      <button data-view="diena">Diena</button>
+      <button data-view="nedela">Nedēļa</button>
+      <button data-view="menesis">Mēnesis</button>
+    </nav>
+    <div id="period" hidden>
+      <button id="prev" aria-label="Iepriekšējais periods">‹</button>
+      <strong id="label"></strong>
+      <button id="next" aria-label="Nākamais periods">›</button>
+    </div>
+    <div id="calendar" class="card" hidden></div>
+    <form id="add" class="card">
+      <input id="title" type="text" maxlength="200" placeholder="Kas jāizdara?" aria-label="Uzdevums" required>
+      <input id="due" type="date" aria-label="Termiņš">
+      <button class="primary">Pievienot</button>
+    </form>
+    <nav id="filters">
+      <button data-filter="active" aria-pressed="true">Aktīvie</button>
+      <button data-filter="done" aria-pressed="false">Pabeigtie</button>
+      <button data-filter="all" aria-pressed="false">Visi</button>
+    </nav>
+    <ul id="list"></ul>
+    <p id="empty" class="muted" hidden>Šeit vēl nav uzdevumu.</p>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let tasks = [], filter = 'active';
+
+  async function api(path, method = 'GET', body) {
+    const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    if (res.status === 401) { show(false); throw new Error('unauthorized'); }
+    if (!res.ok) throw new Error(res.status);
+    return res.status === 204 ? null : res.json();
+  }
+
+  function show(signedIn) { $('app').hidden = !signedIn; $('guest').hidden = signedIn; }
+
+  async function load() {
+    const data = await api('/api/tasks');
+    tasks = data.tasks;
+    $('email').textContent = data.email;
+    show(true);
+    render();
+  }
+
+  async function act(fn) {
+    $('error').textContent = '';
+    try { await fn(); await load(); }
+    catch (e) { if (e.message !== 'unauthorized') $('error').textContent = 'Neizdevās. Mēģini vēlreiz.'; }
+  }
+
+  // Datumi kā 'GGGG-MM-DD'; aprēķini UTC, lai vasaras laiks neko nenobīda.
+  const WEEKDAYS = ['Pirmdiena', 'Otrdiena', 'Trešdiena', 'Ceturtdiena', 'Piektdiena', 'Sestdiena', 'Svētdiena'];
+  const MONTHS = ['janvāris', 'februāris', 'marts', 'aprīlis', 'maijs', 'jūnijs', 'jūlijs', 'augusts', 'septembris', 'oktobris', 'novembris', 'decembris'];
+  const TITLES = { saraksts: 'Mani uzdevumi', diena: 'Dienas uzdevumi', nedela: 'Nedēļas uzdevumi', menesis: 'Mēneša uzdevumi' };
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const date = (s) => new Date(s + 'T00:00:00Z');
+  const addDays = (s, n) => { const d = date(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  const addMonths = (s, n) => { const d = date(s); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); return iso(d); };
+  const weekday = (s) => (date(s).getUTCDay() + 6) % 7;
+  const short = (s) => s.slice(8) + '.' + s.slice(5, 7);
+  const full = (s) => short(s) + '.' + s.slice(0, 4);
+  const todayIso = () => { const n = new Date(); return iso(new Date(n - n.getTimezoneOffset() * 60000)); };
+  let view = 'saraksts', selected = todayIso();
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function row(t) {
+    const li = el('li', 'card' + (t.done ? ' done' : ''));
+    const box = el('input');
+    box.type = 'checkbox'; box.checked = !!t.done; box.setAttribute('aria-label', 'Pabeigts: ' + t.title);
+    box.onchange = () => act(() => api('/api/tasks/' + t.id, 'PATCH', { done: box.checked }));
+    const text = el('div', 'text');
+    text.append(el('div', 'title', t.title));
+    if (t.due_date) text.append(el('div', 'muted' + (!t.done && t.due_date < todayIso() ? ' late' : ''), 'Termiņš: ' + full(t.due_date)));
+    const del = el('button', '', '×');
+    del.setAttribute('aria-label', 'Dzēst: ' + t.title);
+    del.onclick = () => { if (confirm('Dzēst uzdevumu?')) act(() => api('/api/tasks/' + t.id, 'DELETE')); };
+    li.append(box, text, del);
+    return li;
+  }
+
+  const onDay = (d) => tasks.filter((t) => t.due_date === d);
+  const group = (title, list, extra = '') => list.length ? [el('li', 'group ' + extra, title), ...list.map(row)] : [];
+
+  function calendar() {
+    const first = selected.slice(0, 8) + '01';
+    const start = addDays(first, -weekday(first));
+    const end = addDays(addMonths(first, 1), -1);
+    const cells = ['P', 'O', 'T', 'C', 'Pk', 'S', 'Sv'].map((d) => el('strong', 'muted', d));
+    for (let d = start; d <= end || weekday(d) !== 0; d = addDays(d, 1)) {
+      const cell = el('button', (d.slice(0, 7) !== first.slice(0, 7) ? 'other' : '') + (d === todayIso() ? ' today' : ''), String(+d.slice(8)));
+      const open = onDay(d).filter((t) => !t.done);
+      cell.append(el('span', 'dot' + (d < todayIso() ? ' late' : ''), open.length ? '•' : ''));
+      cell.setAttribute('aria-label', full(d) + (open.length ? ', nepabeigti: ' + open.length : ''));
+      cell.setAttribute('aria-pressed', String(d === selected));
+      cell.onclick = () => { selected = d; render(); };
+      cells.push(cell);
+    }
+    $('calendar').replaceChildren(...cells);
+  }
+
+  function render() {
+    const today = todayIso();
+    $('heading').textContent = TITLES[view];
+    for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+    $('add').hidden = $('filters').hidden = view !== 'saraksts';
+    $('period').hidden = view === 'saraksts';
+    $('calendar').hidden = view !== 'menesis';
+    let items = [];
+    if (view === 'saraksts') {
+      items = tasks.filter((t) => filter === 'all' || (filter === 'done') === !!t.done).map(row);
+    } else if (view === 'diena') {
+      $('label').textContent = WEEKDAYS[weekday(selected)] + ', ' + full(selected);
+      const late = selected === today ? tasks.filter((t) => !t.done && t.due_date && t.due_date < today) : [];
+      items = [...group('Nokavētie', late, 'late'), ...group(selected === today ? 'Šodien' : full(selected), onDay(selected))];
+    } else if (view === 'nedela') {
+      const monday = addDays(selected, -weekday(selected));
+      $('label').textContent = full(monday) + ' – ' + full(addDays(monday, 6));
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(monday, i);
+        const list = onDay(d);
+        const extra = d === today ? 'now' : d < today && list.some((t) => !t.done) ? 'late' : '';
+        items.push(...group(WEEKDAYS[i] + ', ' + short(d) + (d === today ? ' (šodien)' : ''), list, extra));
+      }
+    } else {
+      $('label').textContent = selected.slice(0, 4) + '. gada ' + MONTHS[+selected.slice(5, 7) - 1];
+      calendar();
+      items = group(short(selected) + (selected === today ? ' (šodien)' : ''), onDay(selected), selected === today ? 'now' : '');
+    }
+    $('list').replaceChildren(...items);
+    $('empty').hidden = items.length > 0;
+  }
+
+  function step(n) {
+    if (view === 'menesis') {
+      const month = addMonths(selected, n);
+      selected = month.slice(0, 7) === todayIso().slice(0, 7) ? todayIso() : month;
+    } else selected = addDays(selected, view === 'nedela' ? 7 * n : n);
+    render();
+  }
+  $('prev').onclick = () => step(-1);
+  $('next').onclick = () => step(1);
+
+  function fromHash() {
+    const name = location.hash.slice(1);
+    view = Object.hasOwn(TITLES, name) ? name : 'saraksts';
+    selected = todayIso();
+    render();
+  }
+  window.onhashchange = fromHash;
+  $('views').onclick = (e) => { if (e.target.dataset.view) location.hash = e.target.dataset.view; };
+  view = Object.hasOwn(TITLES, location.hash.slice(1)) ? location.hash.slice(1) : 'saraksts';
+
+  $('add').onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => {
+      await api('/api/tasks', 'POST', { title: $('title').value, due_date: $('due').value || null });
+      $('add').reset();
+    });
+  };
+  $('filters').onclick = (e) => {
+    if (!e.target.dataset.filter) return;
+    filter = e.target.dataset.filter;
+    for (const b of document.querySelectorAll('#filters button')) b.setAttribute('aria-pressed', String(b === e.target));
+    render();
+  };
+  $('logout').onclick = async () => { await api('/auth/logout', 'POST'); show(false); };
+
+  if (location.search.includes('kluda')) $('error').textContent = 'Pieteikšanās neizdevās. Mēģini vēlreiz.';
+  load().catch((e) => { if (e.message !== 'unauthorized') { show(false); $('error').textContent = 'Neizdevās ielādēt datus.'; } });
+</script>
+</body>
+</html>`;
