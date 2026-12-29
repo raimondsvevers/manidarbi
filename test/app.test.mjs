@@ -1,0 +1,37 @@
+// Pārbauda visu API ar īstu Postgres (PGlite) atmiņā.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { database } from '../lib/db.js';
+import { handle } from '../lib/handler.js';
+
+test('uzdevumu API ar Postgres', async () => {
+  const pg = new PGlite();
+  const DB = database(async (sql, params) => {
+    const r = await pg.query(sql, params);
+    return { rows: r.rows, rowCount: r.affectedRows || r.rows.length };
+  });
+  const call = (path, method = 'GET', body, token = 't') =>
+    handle(new Request(`http://internal/api?__path=${path}`, {
+      method,
+      headers: { 'x-forwarded-host': 'a.example', 'x-forwarded-proto': 'https', origin: 'https://a.example', cookie: `session=${token}` },
+      body: body && JSON.stringify(body),
+    }), { DB });
+
+  assert.equal((await call('api/tasks')).status, 401);
+  const hash = createHash('sha256').update('t').digest('base64url');
+  await DB.prepare('INSERT INTO sessions (token_hash, user_id, email, expires_at) VALUES (?, ?, ?, ?)')
+    .bind(hash, 'u1', 'a@a.example', Date.now() + 60000).run();
+
+  const created = await call('api/tasks', 'POST', { title: 'Tests', due_date: '2027-01-08' });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.equal((await call(`api/tasks/${id}`, 'PATCH', { done: true })).status, 200);
+  assert.deepEqual((await (await call('api/tasks')).json()).tasks, [{ id, title: 'Tests', due_date: '2027-01-08', done: 1 }]);
+  assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 200);
+  assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 404);
+  assert.match(await (await call('')).text(), /Uzdevumu uzskaite/);
+  assert.equal((await call('auth/logout', 'POST')).status, 204);
+  assert.equal((await call('api/tasks')).status, 401);
+});
