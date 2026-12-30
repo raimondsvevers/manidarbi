@@ -28,7 +28,12 @@ test('uzdevumu API ar Postgres', async () => {
   assert.equal(created.status, 201);
   const { id } = await created.json();
   assert.equal((await call(`api/tasks/${id}`, 'PATCH', { done: true })).status, 200);
-  assert.deepEqual((await (await call('api/tasks')).json()).tasks, [{ id, title: 'Tests', due_date: '2027-01-08', done: 1 }]);
+  assert.deepEqual((await (await call('api/tasks')).json()).tasks, [{ id, title: 'Tests', due_date: '2027-01-08', done: 1, kind: null, priority: null }]);
+  const tagged = await (await call('api/tasks', 'POST', { title: 'Ar veidu', kind: 'mācības', priority: 'Svarīgs' })).json();
+  assert.equal(tagged.kind, 'mācības');
+  assert.equal(tagged.priority, 'Svarīgs');
+  assert.equal((await call('api/tasks', 'POST', { title: 'x', kind: 'cits' })).status, 400);
+  assert.equal((await call('api/tasks', 'POST', { title: 'x', priority: 'cita' })).status, 400);
   assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 200);
   assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 404);
   assert.match(await (await call('')).text(), /Uzdevumu uzskaite/);

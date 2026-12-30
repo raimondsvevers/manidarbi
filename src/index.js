@@ -4,6 +4,9 @@ import { page } from './page.js';
 const json = (data, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
+const KINDS = ['mājas', 'darba', 'mācības'];
+const PRIORITIES = ['Steidzams', 'Svarīgs', 'Neatliekams'];
+
 const validDate = (d) =>
   /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 
@@ -34,7 +37,7 @@ export default {
 
     if (pathname === '/api/tasks' && method === 'GET') {
       const { results } = await env.DB.prepare(
-        'SELECT id, title, due_date, done FROM tasks WHERE user_id = ? ORDER BY done, due_date IS NULL, due_date, id DESC',
+        'SELECT id, title, due_date, done, kind, priority FROM tasks WHERE user_id = ? ORDER BY done, due_date IS NULL, due_date, id DESC',
       ).bind(user.user_id).all();
       return json({ email: user.email, tasks: results });
     }
@@ -43,10 +46,13 @@ export default {
       const body = await request.json().catch(() => null);
       const title = typeof body?.title === 'string' ? body.title.trim() : '';
       const due = body?.due_date || null;
-      if (!title || title.length > 200 || (due && !validDate(due))) return json({ error: 'invalid' }, 400);
+      const kind = body?.kind || null;
+      const priority = body?.priority || null;
+      if (!title || title.length > 200 || (due && !validDate(due)) ||
+          (kind && !KINDS.includes(kind)) || (priority && !PRIORITIES.includes(priority))) return json({ error: 'invalid' }, 400);
       const task = await env.DB.prepare(
-        'INSERT INTO tasks (user_id, title, due_date, created_at) VALUES (?, ?, ?, ?) RETURNING id, title, due_date, done',
-      ).bind(user.user_id, title, due, Date.now()).first();
+        'INSERT INTO tasks (user_id, title, due_date, kind, priority, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, title, due_date, done, kind, priority',
+      ).bind(user.user_id, title, due, kind, priority, Date.now()).first();
       return json(task, 201);
     }
 

@@ -22,7 +22,7 @@ export const page = `<!doctype html>
   form { display:flex; flex-wrap:wrap; gap:8px; padding:12px; margin-bottom:12px; }
   input[type=text], input[type=date] { font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
   input[type=text] { flex:1 1 100%; }
-  input[type=date] { flex:1; min-width:0; }
+  input[type=date] { flex:1 1 100%; min-width:0; }
   nav { display:flex; gap:8px; margin-bottom:12px; }
   nav button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
   ul { list-style:none; margin:0; padding:0; }
@@ -47,6 +47,15 @@ export const page = `<!doctype html>
   li.group { display:block; padding:0; margin:12px 0 6px; font-size:.875rem; font-weight:600; color:var(--muted); }
   li.group.late { color:var(--danger); }
   li.group.now { color:var(--accent); }
+  form button { flex:1 1 100%; }
+  select { flex:1 1 40%; min-width:0; font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  .kind-majas { --kind:#c2410c; } .kind-darba { --kind:#15803d; } .kind-macibas { --kind:#7c3aed; }
+  @media (prefers-color-scheme: dark) { .kind-majas { --kind:#fb923c; } .kind-darba { --kind:#4ade80; } .kind-macibas { --kind:#a78bfa; } }
+  li.card[class*=kind-] { border-color:var(--kind); border-left-width:6px; }
+  select[class*=kind-] { border-color:var(--kind); color:var(--kind); font-weight:600; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .tag { font-size:.75rem; font-weight:600; border:1px solid currentColor; border-radius:6px; padding:1px 7px; }
+  .tag.kind { color:var(--kind); }
 </style>
 </head>
 <body>
@@ -76,6 +85,12 @@ export const page = `<!doctype html>
     <form id="add" class="card">
       <input id="title" type="text" maxlength="200" placeholder="Kas jāizdara?" aria-label="Uzdevums" required>
       <input id="due" type="date" aria-label="Termiņš">
+      <select id="kind" aria-label="Veids (neobligāts)">
+        <option value="">Veids</option><option>mājas</option><option>darba</option><option>mācības</option>
+      </select>
+      <select id="priority" aria-label="Prioritāte (neobligāta)">
+        <option value="">Prioritāte</option><option>Steidzams</option><option>Svarīgs</option><option>Neatliekams</option>
+      </select>
       <button class="primary">Pievienot</button>
     </form>
     <nav id="filters">
@@ -136,14 +151,22 @@ export const page = `<!doctype html>
     return node;
   }
 
+  const KIND_CLASS = { 'mājas': 'kind-majas', 'darba': 'kind-darba', 'mācības': 'kind-macibas' };
+
   function row(t) {
-    const li = el('li', 'card' + (t.done ? ' done' : ''));
+    const li = el('li', 'card' + (t.done ? ' done' : '') + (t.kind ? ' ' + KIND_CLASS[t.kind] : ''));
     const box = el('input');
     box.type = 'checkbox'; box.checked = !!t.done; box.setAttribute('aria-label', 'Pabeigts: ' + t.title);
     box.onchange = () => act(() => api('/api/tasks/' + t.id, 'PATCH', { done: box.checked }));
     const text = el('div', 'text');
     text.append(el('div', 'title', t.title));
     if (t.due_date) text.append(el('div', 'muted' + (!t.done && t.due_date < todayIso() ? ' late' : ''), 'Termiņš: ' + full(t.due_date)));
+    if (t.kind || t.priority) {
+      const tags = el('div', 'tags');
+      if (t.kind) tags.append(el('span', 'tag kind', t.kind));
+      if (t.priority) tags.append(el('span', 'tag', t.priority));
+      text.append(tags);
+    }
     const del = el('button', '', '×');
     del.setAttribute('aria-label', 'Dzēst: ' + t.title);
     del.onclick = () => { if (confirm('Dzēst uzdevumu?')) act(() => api('/api/tasks/' + t.id, 'DELETE')); };
@@ -226,10 +249,12 @@ export const page = `<!doctype html>
   $('add').onsubmit = (e) => {
     e.preventDefault();
     act(async () => {
-      await api('/api/tasks', 'POST', { title: $('title').value, due_date: $('due').value || null });
+      await api('/api/tasks', 'POST', { title: $('title').value, due_date: $('due').value || null, kind: $('kind').value || null, priority: $('priority').value || null });
       $('add').reset();
+      $('kind').className = '';
     });
   };
+  $('kind').onchange = () => { $('kind').className = KIND_CLASS[$('kind').value] || ''; };
   $('filters').onclick = (e) => {
     if (!e.target.dataset.filter) return;
     filter = e.target.dataset.filter;
