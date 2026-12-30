@@ -56,6 +56,11 @@ export const page = `<!doctype html>
   .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
   .tag { font-size:.75rem; font-weight:600; border:1px solid currentColor; border-radius:6px; padding:1px 7px; }
   .tag.kind { color:var(--kind); }
+  dialog { width:min(92vw,420px); padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  dialog form { margin:0; }
+  #editError:empty { display:none; }
+  dialog h2 { flex:1 1 100%; margin:0; font-size:1.125rem; }
 </style>
 </head>
 <body>
@@ -101,6 +106,22 @@ export const page = `<!doctype html>
     <ul id="list"></ul>
     <p id="empty" class="muted" hidden>Šeit vēl nav uzdevumu.</p>
   </section>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="edit">
+      <h2 id="editorTitle">Labot uzdevumu</h2>
+      <input id="editText" type="text" maxlength="200" aria-label="Uzdevums" required>
+      <input id="editDue" type="date" aria-label="Termiņš">
+      <select id="editKind" aria-label="Veids (neobligāts)">
+        <option value="">Veids</option><option>mājas</option><option>darba</option><option>mācības</option>
+      </select>
+      <select id="editPriority" aria-label="Prioritāte (neobligāta)">
+        <option value="">Prioritāte</option><option>Steidzams</option><option>Svarīgs</option><option>Neatliekams</option>
+      </select>
+      <button class="primary">Saglabāt</button>
+      <button type="button" id="cancel">Atcelt</button>
+      <p id="editError" class="late" role="alert"></p>
+    </form>
+  </dialog>
   <p id="error" role="alert"></p>
 </main>
 <script>
@@ -125,9 +146,9 @@ export const page = `<!doctype html>
   }
 
   async function act(fn) {
-    $('error').textContent = '';
+    $('error').textContent = $('editError').textContent = '';
     try { await fn(); await load(); }
-    catch (e) { if (e.message !== 'unauthorized') $('error').textContent = 'Neizdevās. Mēģini vēlreiz.'; }
+    catch (e) { if (e.message !== 'unauthorized') $($('editor').open ? 'editError' : 'error').textContent = 'Neizdevās. Mēģini vēlreiz.'; }
   }
 
   // Datumi kā 'GGGG-MM-DD'; aprēķini UTC, lai vasaras laiks neko nenobīda.
@@ -170,8 +191,22 @@ export const page = `<!doctype html>
     const del = el('button', '', '×');
     del.setAttribute('aria-label', 'Dzēst: ' + t.title);
     del.onclick = () => { if (confirm('Dzēst uzdevumu?')) act(() => api('/api/tasks/' + t.id, 'DELETE')); };
-    li.append(box, text, del);
+    const edit = el('button', '', '✎');
+    edit.setAttribute('aria-label', 'Labot: ' + t.title);
+    edit.onclick = () => openEditor(t);
+    li.append(box, text, edit, del);
     return li;
+  }
+
+  let editing = null;
+  function openEditor(t) {
+    editing = t.id;
+    $('editText').value = t.title;
+    $('editDue').value = t.due_date || '';
+    $('editKind').value = t.kind || '';
+    $('editPriority').value = t.priority || '';
+    $('editKind').className = KIND_CLASS[t.kind] || '';
+    $('editor').showModal();
   }
 
   const onDay = (d) => tasks.filter((t) => t.due_date === d);
@@ -255,6 +290,15 @@ export const page = `<!doctype html>
     });
   };
   $('kind').onchange = () => { $('kind').className = KIND_CLASS[$('kind').value] || ''; };
+  $('editKind').onchange = () => { $('editKind').className = KIND_CLASS[$('editKind').value] || ''; };
+  $('cancel').onclick = () => $('editor').close();
+  $('edit').onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => {
+      await api('/api/tasks/' + editing, 'PATCH', { title: $('editText').value, due_date: $('editDue').value || null, kind: $('editKind').value || null, priority: $('editPriority').value || null });
+      $('editor').close();
+    });
+  };
   $('filters').onclick = (e) => {
     if (!e.target.dataset.filter) return;
     filter = e.target.dataset.filter;

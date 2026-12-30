@@ -10,6 +10,17 @@ const PRIORITIES = ['Steidzams', 'Svarīgs', 'Neatliekams'];
 const validDate = (d) =>
   /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 
+// Atgriež pārbaudītus uzdevuma laukus vai null, ja dati nav derīgi.
+function taskFields(body) {
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  const due = body?.due_date || null;
+  const kind = body?.kind || null;
+  const priority = body?.priority || null;
+  if (!title || title.length > 200 || (due && !validDate(due)) ||
+      (kind && !KINDS.includes(kind)) || (priority && !PRIORITIES.includes(priority))) return null;
+  return { title, due, kind, priority };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -43,13 +54,9 @@ export default {
     }
 
     if (pathname === '/api/tasks' && method === 'POST') {
-      const body = await request.json().catch(() => null);
-      const title = typeof body?.title === 'string' ? body.title.trim() : '';
-      const due = body?.due_date || null;
-      const kind = body?.kind || null;
-      const priority = body?.priority || null;
-      if (!title || title.length > 200 || (due && !validDate(due)) ||
-          (kind && !KINDS.includes(kind)) || (priority && !PRIORITIES.includes(priority))) return json({ error: 'invalid' }, 400);
+      const fields = taskFields(await request.json().catch(() => null));
+      if (!fields) return json({ error: 'invalid' }, 400);
+      const { title, due, kind, priority } = fields;
       const task = await env.DB.prepare(
         'INSERT INTO tasks (user_id, title, due_date, kind, priority, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, title, due_date, done, kind, priority',
       ).bind(user.user_id, title, due, kind, priority, Date.now()).first();
@@ -63,9 +70,15 @@ export default {
         statement = env.DB.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').bind(match[1], user.user_id);
       } else {
         const body = await request.json().catch(() => null);
-        if (typeof body?.done !== 'boolean') return json({ error: 'invalid' }, 400);
-        statement = env.DB.prepare('UPDATE tasks SET done = ? WHERE id = ? AND user_id = ?')
-          .bind(body.done ? 1 : 0, match[1], user.user_id);
+        if (typeof body?.done === 'boolean') {
+          statement = env.DB.prepare('UPDATE tasks SET done = ? WHERE id = ? AND user_id = ?')
+            .bind(body.done ? 1 : 0, match[1], user.user_id);
+        } else {
+          const fields = taskFields(body);
+          if (!fields) return json({ error: 'invalid' }, 400);
+          statement = env.DB.prepare('UPDATE tasks SET title = ?, due_date = ?, kind = ?, priority = ? WHERE id = ? AND user_id = ?')
+            .bind(fields.title, fields.due, fields.kind, fields.priority, match[1], user.user_id);
+        }
       }
       const { meta } = await statement.run();
       return meta.changes ? json({ ok: true }) : json({ error: 'not found' }, 404);
