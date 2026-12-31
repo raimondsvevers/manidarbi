@@ -56,6 +56,7 @@ export const page = `<!doctype html>
   .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
   .tag { font-size:.75rem; font-weight:600; border:1px solid currentColor; border-radius:6px; padding:1px 7px; }
   .tag.kind { color:var(--kind); }
+  #by { display:flex; gap:8px; margin-bottom:12px; }
   dialog { width:min(92vw,420px); padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
   dialog::backdrop { background:rgba(0,0,0,.5); }
   dialog form { margin:0; }
@@ -103,6 +104,14 @@ export const page = `<!doctype html>
       <button data-filter="done" aria-pressed="false">Pabeigtie</button>
       <button data-filter="all" aria-pressed="false">Visi</button>
     </nav>
+    <div id="by">
+      <select id="byKind" aria-label="Filtrēt pēc veida">
+        <option value="">Visi veidi</option><option>mājas</option><option>darba</option><option>mācības</option>
+      </select>
+      <select id="byPriority" aria-label="Filtrēt pēc prioritātes">
+        <option value="">Visas prioritātes</option><option>Steidzams</option><option>Svarīgs</option><option>Neatliekams</option>
+      </select>
+    </div>
     <ul id="list"></ul>
     <p id="empty" class="muted" hidden>Šeit vēl nav uzdevumu.</p>
   </section>
@@ -233,12 +242,15 @@ export const page = `<!doctype html>
     const today = todayIso();
     $('heading').textContent = TITLES[view];
     for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === view));
-    $('add').hidden = $('filters').hidden = view !== 'saraksts';
+    $('add').hidden = $('filters').hidden = $('by').hidden = view !== 'saraksts';
     $('period').hidden = view === 'saraksts';
     $('calendar').hidden = view !== 'menesis';
     let items = [];
     if (view === 'saraksts') {
-      items = tasks.filter((t) => filter === 'all' || (filter === 'done') === !!t.done).map(row);
+      const kind = $('byKind').value, priority = $('byPriority').value;
+      $('byKind').className = KIND_CLASS[kind] || '';
+      items = tasks.filter((t) => (filter === 'all' || (filter === 'done') === !!t.done) &&
+        (!kind || t.kind === kind) && (!priority || t.priority === priority)).map(row);
     } else if (view === 'diena') {
       $('label').textContent = WEEKDAYS[weekday(selected)] + ', ' + full(selected);
       const late = selected === today ? tasks.filter((t) => !t.done && t.due_date && t.due_date < today) : [];
@@ -258,6 +270,8 @@ export const page = `<!doctype html>
       items = group(short(selected) + (selected === today ? ' (šodien)' : ''), onDay(selected), selected === today ? 'now' : '');
     }
     $('list').replaceChildren(...items);
+    const narrowed = view === 'saraksts' && ($('byKind').value || $('byPriority').value);
+    $('empty').textContent = narrowed ? 'Nav atbilstošu uzdevumu.' : 'Šeit vēl nav uzdevumu.';
     $('empty').hidden = items.length > 0;
   }
 
@@ -299,6 +313,7 @@ export const page = `<!doctype html>
       $('editor').close();
     });
   };
+  $('byKind').onchange = $('byPriority').onchange = render;
   $('filters').onclick = (e) => {
     if (!e.target.dataset.filter) return;
     filter = e.target.dataset.filter;
