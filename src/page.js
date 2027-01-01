@@ -57,6 +57,13 @@ export const page = `<!doctype html>
   .tag { font-size:.75rem; font-weight:600; border:1px solid currentColor; border-radius:6px; padding:1px 7px; }
   .tag.kind { color:var(--kind); }
   #by { display:flex; gap:8px; margin-bottom:12px; }
+  input[type=number], textarea { font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  input[type=number] { flex:1 1 40%; min-width:0; }
+  textarea { flex:1 1 100%; resize:vertical; }
+  label { flex:1 1 100%; margin-bottom:-4px; font-size:.875rem; color:var(--muted); }
+  #views button { font-size:.875rem; }
+  #goalList li { align-items:flex-start; }
+  #goalList p { margin:4px 0 0; white-space:pre-wrap; }
   dialog { width:min(92vw,420px); padding:0; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
   dialog::backdrop { background:rgba(0,0,0,.5); }
   dialog form { margin:0; }
@@ -81,6 +88,7 @@ export const page = `<!doctype html>
       <button data-view="diena">Diena</button>
       <button data-view="nedela">Nedēļa</button>
       <button data-view="menesis">Mēnesis</button>
+      <button data-view="merki">Mērķi</button>
     </nav>
     <div id="period" hidden>
       <button id="prev" aria-label="Iepriekšējais periods">‹</button>
@@ -112,6 +120,23 @@ export const page = `<!doctype html>
         <option value="">Visas prioritātes</option><option>Steidzams</option><option>Svarīgs</option><option>Neatliekams</option>
       </select>
     </div>
+    <div id="goals" hidden>
+      <form id="goalForm" class="card">
+        <label for="goalTitle">Mērķa nosaukums</label>
+        <input id="goalTitle" type="text" maxlength="200" required>
+        <label for="goalYear">Gads un mēnesis</label>
+        <input id="goalYear" type="number" min="2000" max="2100" required>
+        <select id="goalMonth" aria-label="Mēnesis (neobligāts)"><option value="">Visu gadu</option></select>
+        <label for="goalDescription">Apraksts</label>
+        <textarea id="goalDescription" rows="3" maxlength="2000"></textarea>
+        <label for="goalResult">Rezultāts</label>
+        <textarea id="goalResult" rows="2" maxlength="2000"></textarea>
+        <button class="primary" id="goalSave">Pievienot</button>
+        <button type="button" id="goalCancel" hidden>Atcelt</button>
+      </form>
+      <ul id="goalList"></ul>
+      <p id="noGoals" class="muted" hidden>Mērķu vēl nav.</p>
+    </div>
     <ul id="list"></ul>
     <p id="empty" class="muted" hidden>Šeit vēl nav uzdevumu.</p>
   </section>
@@ -135,7 +160,7 @@ export const page = `<!doctype html>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
-  let tasks = [], filter = 'active';
+  let tasks = [], goals = [], editingGoal = null, filter = 'active';
 
   async function api(path, method = 'GET', body) {
     const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
@@ -147,8 +172,9 @@ export const page = `<!doctype html>
   function show(signedIn) { $('app').hidden = !signedIn; $('guest').hidden = signedIn; }
 
   async function load() {
-    const data = await api('/api/tasks');
+    const [data, goalData] = await Promise.all([api('/api/tasks'), api('/api/goals')]);
     tasks = data.tasks;
+    goals = goalData.goals;
     $('email').textContent = data.email;
     show(true);
     render();
@@ -163,7 +189,7 @@ export const page = `<!doctype html>
   // Datumi kā 'GGGG-MM-DD'; aprēķini UTC, lai vasaras laiks neko nenobīda.
   const WEEKDAYS = ['Pirmdiena', 'Otrdiena', 'Trešdiena', 'Ceturtdiena', 'Piektdiena', 'Sestdiena', 'Svētdiena'];
   const MONTHS = ['janvāris', 'februāris', 'marts', 'aprīlis', 'maijs', 'jūnijs', 'jūlijs', 'augusts', 'septembris', 'oktobris', 'novembris', 'decembris'];
-  const TITLES = { saraksts: 'Mani uzdevumi', diena: 'Dienas uzdevumi', nedela: 'Nedēļas uzdevumi', menesis: 'Mēneša uzdevumi' };
+  const TITLES = { saraksts: 'Mani uzdevumi', diena: 'Dienas uzdevumi', nedela: 'Nedēļas uzdevumi', menesis: 'Mēneša uzdevumi', merki: 'Mērķi' };
   const iso = (d) => d.toISOString().slice(0, 10);
   const date = (s) => new Date(s + 'T00:00:00Z');
   const addDays = (s, n) => { const d = date(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
@@ -207,6 +233,49 @@ export const page = `<!doctype html>
     return li;
   }
 
+  for (const [i, name] of MONTHS.entries()) $('goalMonth').append(new Option(name, i + 1));
+
+  function resetGoal() {
+    editingGoal = null;
+    $('goalForm').reset();
+    $('goalYear').value = todayIso().slice(0, 4);
+    $('goalSave').textContent = 'Pievienot';
+    $('goalCancel').hidden = true;
+  }
+
+  function goalRow(g) {
+    const li = el('li', 'card');
+    const text = el('div', 'text');
+    text.append(el('div', 'title', g.title), el('div', 'muted', g.year + (g.month ? '. gada ' + MONTHS[g.month - 1] : '. gads')));
+    if (g.description) text.append(el('p', '', g.description));
+    if (g.result) text.append(el('p', '', 'Rezultāts: ' + g.result));
+    const edit = el('button', '', '✎');
+    edit.setAttribute('aria-label', 'Labot mērķi: ' + g.title);
+    edit.onclick = () => {
+      editingGoal = g.id;
+      $('goalTitle').value = g.title;
+      $('goalYear').value = g.year;
+      $('goalMonth').value = g.month || '';
+      $('goalDescription').value = g.description || '';
+      $('goalResult').value = g.result || '';
+      $('goalSave').textContent = 'Saglabāt';
+      $('goalCancel').hidden = false;
+      $('goalForm').scrollIntoView();
+      $('goalTitle').focus();
+    };
+    const del = el('button', '', '×');
+    del.setAttribute('aria-label', 'Dzēst mērķi: ' + g.title);
+    del.onclick = () => {
+      if (!confirm('Dzēst mērķi?')) return;
+      act(async () => {
+        await api('/api/goals/' + g.id, 'DELETE');
+        if (editingGoal === g.id) resetGoal();
+      });
+    };
+    li.append(text, edit, del);
+    return li;
+  }
+
   let editing = null;
   function openEditor(t) {
     editing = t.id;
@@ -243,7 +312,9 @@ export const page = `<!doctype html>
     $('heading').textContent = TITLES[view];
     for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === view));
     $('add').hidden = $('filters').hidden = $('by').hidden = view !== 'saraksts';
-    $('period').hidden = view === 'saraksts';
+    $('period').hidden = view === 'saraksts' || view === 'merki';
+    $('goals').hidden = view !== 'merki';
+    $('list').hidden = view === 'merki';
     $('calendar').hidden = view !== 'menesis';
     let items = [];
     if (view === 'saraksts') {
@@ -264,6 +335,9 @@ export const page = `<!doctype html>
         const extra = d === today ? 'now' : d < today && list.some((t) => !t.done) ? 'late' : '';
         items.push(...group(WEEKDAYS[i] + ', ' + short(d) + (d === today ? ' (šodien)' : ''), list, extra));
       }
+    } else if (view === 'merki') {
+      $('goalList').replaceChildren(...goals.map(goalRow));
+      $('noGoals').hidden = goals.length > 0;
     } else {
       $('label').textContent = selected.slice(0, 4) + '. gada ' + MONTHS[+selected.slice(5, 7) - 1];
       calendar();
@@ -272,7 +346,7 @@ export const page = `<!doctype html>
     $('list').replaceChildren(...items);
     const narrowed = view === 'saraksts' && ($('byKind').value || $('byPriority').value);
     $('empty').textContent = narrowed ? 'Nav atbilstošu uzdevumu.' : 'Šeit vēl nav uzdevumu.';
-    $('empty').hidden = items.length > 0;
+    $('empty').hidden = view === 'merki' || items.length > 0;
   }
 
   function step(n) {
@@ -314,6 +388,16 @@ export const page = `<!doctype html>
     });
   };
   $('byKind').onchange = $('byPriority').onchange = render;
+  $('goalCancel').onclick = resetGoal;
+  $('goalForm').onsubmit = (e) => {
+    e.preventDefault();
+    act(async () => {
+      const body = { title: $('goalTitle').value, year: $('goalYear').value, month: $('goalMonth').value || null, description: $('goalDescription').value, result: $('goalResult').value };
+      await api(editingGoal ? '/api/goals/' + editingGoal : '/api/goals', editingGoal ? 'PATCH' : 'POST', body);
+      resetGoal();
+    });
+  };
+  resetGoal();
   $('filters').onclick = (e) => {
     if (!e.target.dataset.filter) return;
     filter = e.target.dataset.filter;

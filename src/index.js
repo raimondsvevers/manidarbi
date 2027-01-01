@@ -21,6 +21,20 @@ function taskFields(body) {
   return { title, due, kind, priority };
 }
 
+// Mērķim obligāts nosaukums un gads; mēnesis, apraksts un rezultāts nav obligāti.
+function goalFields(body) {
+  const text = (v) => (typeof v === 'string' && v.trim()) || null;
+  const title = text(body?.title);
+  const year = Number(body?.year);
+  const month = body?.month ? Number(body.month) : null;
+  const description = text(body?.description);
+  const result = text(body?.result);
+  if (!title || title.length > 200 || !Number.isInteger(year) || year < 2000 || year > 2100 ||
+      (month !== null && !(Number.isInteger(month) && month >= 1 && month <= 12)) ||
+      (description?.length > 2000) || (result?.length > 2000)) return null;
+  return [title, year, month, description, result];
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -61,6 +75,37 @@ export default {
         'INSERT INTO tasks (user_id, title, due_date, kind, priority, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, title, due_date, done, kind, priority',
       ).bind(user.user_id, title, due, kind, priority, Date.now()).first();
       return json(task, 201);
+    }
+
+    if (pathname === '/api/goals' && method === 'GET') {
+      const { results } = await env.DB.prepare(
+        'SELECT id, title, year, month, description, result FROM goals WHERE user_id = ? ORDER BY year DESC, month IS NOT NULL, month, id',
+      ).bind(user.user_id).all();
+      return json({ goals: results });
+    }
+
+    if (pathname === '/api/goals' && method === 'POST') {
+      const fields = goalFields(await request.json().catch(() => null));
+      if (!fields) return json({ error: 'invalid' }, 400);
+      const goal = await env.DB.prepare(
+        'INSERT INTO goals (user_id, title, year, month, description, result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, title, year, month, description, result',
+      ).bind(user.user_id, ...fields, Date.now()).first();
+      return json(goal, 201);
+    }
+
+    const goalMatch = pathname.match(/^\/api\/goals\/(\d+)$/);
+    if (goalMatch && (method === 'PATCH' || method === 'DELETE')) {
+      let statement;
+      if (method === 'DELETE') {
+        statement = env.DB.prepare('DELETE FROM goals WHERE id = ? AND user_id = ?').bind(goalMatch[1], user.user_id);
+      } else {
+        const fields = goalFields(await request.json().catch(() => null));
+        if (!fields) return json({ error: 'invalid' }, 400);
+        statement = env.DB.prepare('UPDATE goals SET title = ?, year = ?, month = ?, description = ?, result = ? WHERE id = ? AND user_id = ?')
+          .bind(...fields, goalMatch[1], user.user_id);
+      }
+      const { meta } = await statement.run();
+      return meta.changes ? json({ ok: true }) : json({ error: 'not found' }, 404);
     }
 
     const match = pathname.match(/^\/api\/tasks\/(\d+)$/);

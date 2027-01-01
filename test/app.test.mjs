@@ -41,6 +41,14 @@ test('uzdevumu API ar Postgres', async () => {
   assert.equal((await call('api/tasks/999999', 'PATCH', { title: 'x' })).status, 404);
   assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 200);
   assert.equal((await call(`api/tasks/${id}`, 'DELETE')).status, 404);
+  const goal = await (await call('api/goals', 'POST', { title: 'Mērķis', year: '2027', month: '3' })).json();
+  assert.equal(goal.month, 3);
+  assert.equal((await call('api/goals', 'POST', { title: 'x' })).status, 400);
+  assert.equal((await call('api/goals', 'POST', { title: 'x', year: 2027, month: 13 })).status, 400);
+  assert.equal((await call(`api/goals/${goal.id}`, 'PATCH', { title: 'Mērķis', year: 2027, result: 'Izdevās' })).status, 200);
+  assert.deepEqual((await (await call('api/goals')).json()).goals, [{ id: goal.id, title: 'Mērķis', year: 2027, month: null, description: null, result: 'Izdevās' }]);
+  assert.equal((await call(`api/goals/${goal.id}`, 'DELETE')).status, 200);
+  assert.equal((await call(`api/goals/${goal.id}`, 'DELETE')).status, 404);
   assert.match(await (await call('')).text(), /Uzdevumu uzskaite/);
   assert.equal((await call('auth/logout', 'POST')).status, 204);
   assert.equal((await call('api/tasks')).status, 401);
